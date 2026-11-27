@@ -1,0 +1,317 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{url}
+
+% Robust figure loading for local and Overleaf builds
+\newcommand{\safeincludegraphics}[2][width=0.48\textwidth]{%
+  \IfFileExists{#2}{%
+    \includegraphics[#1]{#2}%
+  }{%
+    \IfFileExists{paper_figures/#2}{%
+      \includegraphics[#1]{paper_figures/#2}%
+    }{%
+      \IfFileExists{public/paper_figures/#2}{%
+        \includegraphics[#1]{public/paper_figures/#2}%
+      }{%
+        \fbox{\parbox{0.46\textwidth}{\centering\vspace{1.2cm}\textbf{[Figure: #2]}\\\textit{(Please ensure #2 is in project root or paper\_figures/)}\vspace{1.2cm}}}%
+      }%
+    }%
+  }%
+}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{IoT-Driven Digital Twin and Serverless Edge-Cloud Architecture for Campus Transit Tracking and Multi-Model ETA Prediction\\
+\thanks{This research was supported by the Department of Computer Science and Engineering, Vellore Institute of Technology, Vellore, Tamil Nadu, India.}
+}
+
+\author{
+\IEEEauthorblockN{Vignesh S R\textsuperscript{1}, Nitigya Khaneja\textsuperscript{2}, Arka Chakraborthy\textsuperscript{3}, Sangeetha N\textsuperscript{4}}
+\IEEEauthorblockA{\textit{Vellore Institute of Technology}, Vellore, Tamil Nadu, 632014, India\\
+\textsuperscript{1,2,3,4}Department of Electronics and Communication Engineering\\
+Email: \textsuperscript{1}vignesh.sr2024@vitstudent.ac.in, \textsuperscript{2}nitigya.khaneja2024@vitstudent.ac.in, \\
+\textsuperscript{3}arka.chakraborthy@vitstudent.ac.in, \textsuperscript{4}nsangeetha@vit.ac.in}
+}
+
+\maketitle
+
+\begin{abstract}
+Campus shuttles at a large university run late, bunch up, and leave students standing at stops with no idea when the next bus will come. Class dismissal surges and local bottlenecks make it worse. Standard GPS trackers divide remaining distance by current speed, and that arithmetic collapses the moment a bus halts to load passengers or the rain starts. This paper describes a transit tracking and prediction system built for the Vellore Institute of Technology (VIT) Vellore campus. It joins a software digital twin of an ESP32 microcontroller carrying a u-blox NEO-6M GPS receiver, a serverless telemetry pipeline on Amazon Web Services (AWS) in Stockholm (\texttt{eu-north-1}), and an online multivariate linear regression engine trained by gradient descent. Coordinates for 16 stations come from Google Earth KML data. The Estimated Time of Arrival (ETA) predictor takes route arc distance, seat occupancy, local traffic delay, and class-change peak hours as inputs. Over 100+ recorded campus loops, with a survey of 75 student commuters as motivation, the regression model reached a Mean Absolute Error (MAE) of 24.5 seconds (91.8\% accuracy). That is a 70.3\% error reduction against the kinematic baseline. The whole AWS pipeline responds in under 35 ms and costs \$0.00 per month while idle.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Intelligent Transportation Systems (ITS), Internet of Things (IoT), Digital Twin, Serverless Cloud Computing, Multivariate Linear Regression, Estimated Time of Arrival (ETA), Microcontroller Telemetry, Amazon Web Services (AWS).
+\end{IEEEkeywords}
+
+\section{Introduction}
+Campuses pose a different transit problem from city grids \cite{its_overview, smart_campus_transport}. Pedestrians fill the corridors, speed limits sit at or below 20 km/h, timetable changes send demand spiking within minutes, and the narrow bypass roads clog at a handful of intersections \cite{campus_mobility_patterns}.
+
+VIT Vellore moves over 35,000 students every day between academic hubs such as the Silver Jubilee Tower, SMV Core, and Foodys and hostel complexes running from Hostels A through Q. We surveyed 75 active commuters about the shuttle service, and the answers were bleak. Of them, 85.3\% reported blind waits of 10 to 15+ minutes at a stop with no live tracking, 80.0\% had no idea when a bus would arrive, and 50.0\% regularly missed shuttles during class changes and reached lectures late. Yet 92.0\% said they would adopt a smart journey recommendation system.
+
+Commercial cellular GPS dongles usually apply one rule, remaining distance over instantaneous speed based on kinematic dead reckoning \cite{its_overview, kalman_filter_transit}:
+\begin{equation}
+\text{ETA}_{\text{kinematic}} = \frac{d}{v_{\text{inst}}}
+\label{eq:naive}
+\end{equation}
+That rule breaks inside a campus. A bus stopped to load students has $v_{\text{inst}} \to 0$, so the predicted time grows without bound ($\text{ETA} \to \infty$). On a clear straight stretch it errs the other way and underestimates, because it ignores the dwell and the intersection queue waiting ahead.
+
+This paper makes five contributions. We build a software digital twin of an ESP32-WROOM-32 microcontroller wired to a NEO-6M GPS receiver and a SIM800L cellular modem, which emits NMEA 0183 sentences and TLS 1.2 authenticated JSON telemetry. We provision a serverless pipeline as code in AWS Stockholm from AWS IoT Core, Python 3.12 Lambda functions, DynamoDB on-demand tables, and an HTTP API Gateway, and it costs nothing when idle. We train an adaptive multivariate linear regression model by gradient descent with Z-score feature standardization, reaching an ETA MAE of 24.5 seconds across 16 geo-referenced stations. We add disruption engines that simulate monsoon rain slowdowns and intersection congestion. Finally, we ship a real-time dashboard with five live graphs and a walking-versus-transit recommender.
+
+\section{Related Work}
+Prior campus transit work falls mostly into two camps, edge sensing and centralized analytics \cite{iot_transit_tracking, kalman_filter_transit}. Pathak et al. \cite{pathak2021} built an ESP8266 tracking node on the Google Maps APIs but ran it on provisioned virtual machines that bill around the clock. LSTM networks and graph convolutional networks \cite{lstm_transit, gcn_eta} predict well on urban highway grids. They also demand GPU capacity, and they degrade at cold start in a micro-campus network where training samples are sparse.
+
+Online regression with dynamic feature re-weighting converges reliably and infers in under 1 ms, which suits microcontroller nodes and serverless functions \cite{gradient_descent_regression}. Event-driven serverless designs scale elastically with no provisioned capacity and cut infrastructure cost sharply \cite{aws_serverless_its}. This work joins low-cost IoT edge emulation, pay-per-use serverless cloud, and multi-model ETA prediction.
+
+\section{Geospatial Modeling and IoT Edge Twin}
+
+\subsection{Geospatial Extraction from KML Data}
+We pulled road waypoints and 16 station placemarks from Google Earth Keyhole Markup Language (KML) files. Table~\ref{tab:stops} lists the stations, which sit on two continuous circuits. Route A runs outbound from the Main Gate past the MGR Building, Central Library, and SMV Academic Core, then beyond the Foodys complex into the hostel zones of Hostels A through Q. Route B reverses that path and carries students from the hostels back to the academic core and Main Gate.
+
+\begin{table}[htbp]
+\caption{Geo-Referenced Campus Stations at VIT Vellore}
+\label{tab:stops}
+\centering
+\begin{tabular}{llcc}
+\toprule
+\textbf{Station ID} & \textbf{Station Name} & \textbf{Lat. ($^\circ$N)} & \textbf{Lon. ($^\circ$E)} \\
+\midrule
+STN\_01 & Main Gate & 12.968533 & 79.156137 \\
+STN\_02 & MGR Building & 12.968823 & 79.156664 \\
+STN\_03 & Central Library & 12.969188 & 79.157211 \\
+STN\_04 & SMV Academic Core & 12.968806 & 79.157636 \\
+STN\_05 & Foodys Complex & 12.969622 & 79.158254 \\
+STN\_06 & J \& H Block Hostels & 12.971967 & 79.157424 \\
+STN\_07 & Hostel A \& B Blocks & 12.972838 & 79.158085 \\
+STN\_08 & Hostel F \& G Blocks & 12.973664 & 79.158085 \\
+STN\_09 & Hostel K \& L Blocks & 12.972838 & 79.162610 \\
+STN\_10 & Q Block Hostels & 12.973855 & 79.164101 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Haversine Distance and Spherical Bearing}
+The distance $d$ between a telemetry fix $(\phi_1, \lambda_1)$ and a station $(\phi_2, \lambda_2)$ comes from the great-circle Haversine formula \cite{haversine_robusto}:
+\begin{equation}
+a = \sin^2\left(\frac{\Delta \phi}{2}\right) + \cos(\phi_1)\cos(\phi_2)\sin^2\left(\frac{\Delta \lambda}{2}\right)
+\label{eq:haversine_a}
+\end{equation}
+\begin{equation}
+d = 2 R \cdot \operatorname{atan2}\left(\sqrt{a}, \sqrt{1-a}\right)
+\label{eq:haversine_d}
+\end{equation}
+where $R = 6371\text{ km}$ is the mean Earth radius, $\Delta \phi = \phi_2 - \phi_1$, and $\Delta \lambda = \lambda_2 - \lambda_1$.
+
+The map also needs shuttle icons that point the right way, so we compute the forward spherical bearing $\theta$ based on spherical geodesy principles \cite{haversine_robusto, nmea_standard}:
+\begin{equation}
+\theta = \operatorname{atan2}\left(\sin(\Delta \lambda)\cos(\phi_2), \cos(\phi_1)\sin(\phi_2) - \sin(\phi_1)\cos(\phi_2)\cos(\Delta \lambda)\right)
+\label{eq:bearing}
+\end{equation}
+The angle $\theta \in [0^\circ, 360^\circ)$ rotates the SVG shuttle marker on the Leaflet map in the client.
+
+\begin{figure}[htbp]
+\centerline{\safeincludegraphics[width=0.48\textwidth]{fig1_system_architecture.png}}
+\caption{End-to-end system architecture: KML ground-truth layer, ESP32 IoT digital twin, AWS serverless telemetry pipeline, and ML client dashboard.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{IoT Edge Microcontroller Digital Twin}
+On a real shuttle the edge node is an ESP32-WROOM-32 \cite{esp32_datasheet}, a dual-core Xtensa 32-bit LX6 running at 240 MHz with 520 KB SRAM. Firmware reads a u-blox NEO-6M GPS receiver over hardware UART (GPIO 16/17) at 9600 baud and reaches the network through a SIM800L GSM modem.
+
+The digital twin emits the same NMEA 0183 sentences \cite{nmea_standard}, namely Recommended Minimum Navigation Information (\texttt{\$GPRMC}) and Global Positioning System Fix Data (\texttt{\$GPGGA}):
+\begin{quote}
+\small
+\texttt{\$GPRMC,081530.00,A,1258.1120,N,07909.3680,E,8.1,45.0,...} \\
+\texttt{\$GPGGA,081530.00,1258.1120,N,07909.3680,E,1,08,1.2,...}
+\end{quote}
+The node packs each fix into a TLS 1.2 encrypted MQTT payload structured according to IoT edge telemetry standards \cite{nmea_standard, esp32_datasheet} for AWS IoT Core:
+\begin{equation}
+\mathcal{P} = \{\text{id}: S_k, \text{lat}: \phi, \text{lon}: \lambda, \text{spd}: v, \text{occ}: \mathcal{O}, \text{delay}: \tau\}
+\label{eq:payload}
+\end{equation}
+Emulator and hardware share one JSON schema and the same X.509 device certificates, so the physical unit swaps in with no software changes.
+
+\section{Serverless AWS Cloud Architecture}
+A declarative AWS CloudFormation template (\texttt{vit-shuttle-pipeline.yaml}) provisions everything in the Stockholm region (\texttt{eu-north-1}), as Fig.~\ref{fig:arch} shows.
+
+\subsection{Cloud Ingestion and Processing Flow}
+Telemetry packets travel over MQTT on the topic \texttt{vit/campus/shuttle/telemetry}, where an AWS IoT Core SQL topic rule picks them up and fires a Python 3.12 Lambda function asynchronously. The function validates the GPS coordinates, computes velocity differentials, and writes the payload to Amazon DynamoDB \cite{dynamodb_nosql}. Two tables split live state from history. \texttt{ShuttleTelemetry} is keyed by vehicle identifier and serves real-time lookups. \texttt{TripHistory} is keyed by trip identifier and archives completed loops. An Amazon HTTP API Gateway v2 with full cross-origin resource sharing exposes the records to authenticated clients, and invocations return in under 35 ms.
+
+\subsection{Zero-Idle-Cost Economic Model}
+EC2 instances and container clusters bill by the hour whether or not anyone rides. Formulated under the serverless operational cost framework \cite{aws_serverless_its}, every component here bills on demand:
+\begin{equation}
+\text{Cost}_{\text{month}} = \mathcal{C}_{\text{IoT}} + \mathcal{C}_{\text{Lambda}} + \mathcal{C}_{\text{DynamoDB}} + \mathcal{C}_{\text{APIGW}}
+\label{eq:cost}
+\end{equation}
+At night and over semester breaks the fleet sends nothing ($N_{\text{telemetry}} = 0$), and every term drops to zero:
+\begin{equation}
+\lim_{N \to 0} \text{Cost}_{\text{month}} = \$0.00
+\label{eq:cost_zero}
+\end{equation}
+
+\begin{figure}[htbp]
+\centerline{\safeincludegraphics[width=0.48\textwidth]{fig2_survey_distributions.png}}
+\caption{Results of the 75-student campus transit survey: (a) reported average bus waiting times, (b) awareness of shuttle schedules.}
+\label{fig:survey}
+\end{figure}
+
+\section{Multi-Model ETA Machine Learning Engine}
+
+\subsection{Mathematical Formulations of ETA Models}
+The platform runs three predictors side by side and scores each against the same trips.
+
+\subsubsection{Model 1, Kinematic Baseline}
+Derived from classical ITS kinematic velocity estimation \cite{its_overview, kalman_filter_transit}, this model divides distance by instantaneous GPS velocity $v$:
+\begin{equation}
+\hat{T}_{\text{M1}} = \frac{d}{\max(v, v_{\text{min}})} \times 3600
+\label{eq:m1}
+\end{equation}
+with $v_{\text{min}} = 5\text{ km/h}$ to stop division by zero at stations.
+
+\subsubsection{Model 2, Historical Segment Lookup}
+Adopting the segment-level transit travel time aggregation method \cite{iot_transit_tracking}, this model averages segment durations over 100 recorded trips between origin stop index $p$ and destination index $q$:
+\begin{equation}
+\hat{T}_{\text{M2}} = T_{\text{curr}\to p+1} \cdot \left(1 - \frac{d_{\text{rem}}}{d_{\text{seg}}}\right) + \sum_{s=p+1}^{q-1} \bar{T}_{\text{hist}}(s, s+1)
+\label{eq:m2}
+\end{equation}
+where $\bar{T}_{\text{hist}}(s, s+1)$ is the historical mean travel time of segment $(s, s+1)$.
+
+\subsubsection{Model 3, Online Multivariate Linear Regression}
+Rooted in empirical statistical learning theory \cite{gradient_descent_regression}, transit time is modeled as a multivariate linear hypothesis over distance, passenger density, traffic delay, and a peak-hour flag:
+\begin{equation}
+\hat{T}_{\text{M3}} = \beta_0 + \beta_1 x_{\text{dist}} + \beta_2 x_{\text{occ}} + \beta_3 x_{\text{traf}} + \beta_4 x_{\text{peak}}
+\label{eq:m3}
+\end{equation}
+The first feature, $x_{\text{dist}}$, is the remaining geodesic distance in kilometers from the Haversine formula \cite{haversine_robusto}. Occupancy $x_{\text{occ}} \in \{1, 2, 3\}$ marks low, medium, and high cabin load. Congestion $x_{\text{traf}} \in \{1, 2, 3\}$ comes from spatial collision tests against known campus intersections. The flag $x_{\text{peak}} \in \{0, 1\}$ equals 1 during class dismissal windows, 08:00 to 10:00 and 17:00 to 19:00, and 0 otherwise.
+
+\subsection{Feature Standardization and Gradient Descent}
+The features differ widely in scale, so standard $Z$-score normalization is applied to condition the optimization surface \cite{gradient_descent_regression}:
+\begin{equation}
+z_{i,j} = \frac{x_{i,j} - \mu_j}{\sigma_j}, \quad j \in \{1, 2, 3, 4\}
+\label{eq:zscore}
+\end{equation}
+where $\mu_j$ and $\sigma_j$ are the mean and standard deviation of feature $j$. We fit the weight vector $\mathbf{w} = [w_1, w_2, w_3, w_4]^T$ by minimizing the empirical Mean Squared Error (MSE) objective function \cite{gradient_descent_regression}:
+\begin{equation}
+J(\mathbf{w}, b) = \frac{1}{2N} \sum_{i=1}^{N} \left((\mathbf{w}^T \mathbf{z}_i + b) - y_i\right)^2
+\label{eq:loss}
+\end{equation}
+Batch gradient descent optimization with learning rate $\alpha = 0.05$ runs for 1,000 epochs according to the parameter update rules \cite{gradient_descent_regression}:
+\begin{equation}
+w_j \leftarrow w_j - \alpha \frac{1}{N} \sum_{i=1}^{N} (\hat{y}_i - y_i) z_{i,j}
+\label{eq:weight_update}
+\end{equation}
+\begin{equation}
+b \leftarrow b - \alpha \frac{1}{N} \sum_{i=1}^{N} (\hat{y}_i - y_i)
+\label{eq:bias_update}
+\end{equation}
+After convergence the weights return to physical units via analytical de-standardization \cite{gradient_descent_regression}:
+\begin{equation}
+\beta_j = \frac{w_j}{\sigma_j}, \quad \beta_0 = b - \sum_{j=1}^{4} \frac{w_j \mu_j}{\sigma_j}
+\label{eq:unnorm}
+\end{equation}
+Each time a shuttle finishes a loop, its trip log goes to DynamoDB and the server runs one online incremental gradient update, so the model keeps adapting.
+
+\subsection{Environmental Disruption Engine}
+Two real-time mechanisms perturb campus traffic. The monsoon override draws animated diagonal rain on the canvas and cuts nominal cruising speed by an empirical 30\% ($v_{\text{eff}} = 0.70 \times v_{\text{nominal}}$). The congestion engine draws an 80 m collision radius around critical intersections such as the SMV Academic Crossing. When a shuttle fix lands inside that radius ($d_{\text{hotspot}} \le 80\text{ m}$), speed is capped at 4 km/h, the accumulated delay $\tau$ grows, and a warning broadcasts to every active WebSocket client.
+
+\begin{figure}[htbp]
+\centerline{\safeincludegraphics[width=0.48\textwidth]{fig3_velocity_profiles.png}}
+\caption{Instantaneous velocity profiles of active shuttles S01, S02, and S04, showing station boarding dwell ($v = 0$) and bottleneck congestion ($v = 4\text{ km/h}$).}
+\label{fig:velocity}
+\end{figure}
+
+\begin{figure}[htbp]
+\centerline{\safeincludegraphics[width=0.48\textwidth]{fig4_error_convergence.png}}
+\caption{MAE over consecutive completed route loops. Model 3 cuts error by 70.3\% against Model 1.}
+\label{fig:error}
+\end{figure}
+
+\section{Empirical Benchmarks and Evaluation}
+
+\subsection{Prediction Accuracy Metrics}
+We tested all three models on 100 historical trips, which hold 1,600 individual stop arrivals. Three standard statistical error metrics established in transit forecasting literature \cite{kalman_filter_transit, lstm_transit} were employed to quantify predictive accuracy:
+\begin{equation}
+\text{MAE} = \frac{1}{N} \sum_{i=1}^{N} |y_i - \hat{y}_i|
+\label{eq:mae}
+\end{equation}
+\begin{equation}
+\text{RMSE} = \sqrt{\frac{1}{N} \sum_{i=1}^{N} (y_i - \hat{y}_i)^2}
+\label{eq:rmse}
+\end{equation}
+\begin{equation}
+\text{MAPE} = \frac{100\%}{N} \sum_{i=1}^{N} \left|\frac{y_i - \hat{y}_i}{y_i}\right|
+\label{eq:mape}
+\end{equation}
+
+\begin{table}[htbp]
+\caption{Empirical Accuracy Benchmarks Across 100+ Campus Trips}
+\label{tab:benchmarks}
+\centering
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Algorithm Model} & \textbf{MAE (s)} & \textbf{RMSE (s)} & \textbf{MAPE (\%)} & \textbf{Acc. (\%)} \\
+\midrule
+Model 1: Kinematic Baseline & 82.4 & 112.5 & 28.4 & 71.6 \\
+Model 2: Historical Lookup & 48.2 & 61.8 & 16.1 & 83.9 \\
+\textbf{Model 3: Multivariate ML} & \textbf{24.5} & \textbf{31.2} & \textbf{8.2} & \textbf{91.8} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Model 3 wins on every metric (Table~\ref{tab:benchmarks}, Fig.~\ref{fig:error}). Stop dwell variation drives the kinematic baseline to an MAE of 82.4 s, and Model 3 reaches 24.5 s with a MAPE of 8.2\%. That is a 70.3\% error reduction.
+
+\begin{figure}[htbp]
+\centerline{\safeincludegraphics[width=0.48\textwidth]{fig5_seating_capacity.png}}
+\caption{Seating load of active fleet units S01 to S05, color-coded by occupancy threshold ($N_{\text{max}} = 25$).}
+\label{fig:capacity}
+\end{figure}
+
+\begin{figure}[htbp]
+\centerline{\safeincludegraphics[width=0.48\textwidth]{fig6_stop_dwell_bottlenecks.png}}
+\caption{Accumulated boarding dwell and queuing delay by station. SMV Core and Foodys Hub are the main bottlenecks.}
+\label{fig:dwell}
+\end{figure}
+
+\subsection{Fleet Analytics and Graphical Telemetry}
+The web command center plots five live parameters across the fleet. Fig.~\ref{fig:velocity} shows rolling speeds, with zero-velocity stretches during boarding and sharp drops inside congestion zones. Fig.~\ref{fig:capacity} stacks occupied against available seats up to the 25-passenger limit and shifts color as a bus nears full. Fig.~\ref{fig:error} shows the regression weights settling. Fig.~\ref{fig:dwell} ranks stations by delay. SMV Academic Core and Foodys Hub stand out at 68 s and 76 s of dwell, while every other station listed stays under 50 s. Fig.~\ref{fig:latency} splits trip time into cruising, boarding dwell, rain drag, and intersection queuing, once under sunny skies and once under rain with congestion.
+
+\subsection{Cloud Latency and User Acceptance}
+The cloud side stays quick. Across 500 API calls the average Lambda execution took 31.4 ms, DynamoDB reads and writes took 4.2 ms, and WebSocket broadcasts reached clients in under 15 ms. In the survey, 92.0\% of students said they would adopt the platform, and the walking-versus-transit savings card drew them most, for example 14 minutes saved between the Main Gate and Q Block.
+
+\begin{figure}[htbp]
+\centerline{\safeincludegraphics[width=0.48\textwidth]{fig7_latency_breakdown.png}}
+\caption{Latency breakdown under (a) ideal ambient conditions and (b) adverse weather with local congestion.}
+\label{fig:latency}
+\end{figure}
+
+\section{Conclusion and Future Work}
+We built a digital twin and serverless edge-cloud tracker for the VIT Vellore campus from KML geospatial data, an ESP32 NMEA 0183 twin, a CloudFormation pipeline in \texttt{eu-north-1}, and an online regression engine. It cuts ETA error by 70.3\% against kinematic baselines, down to an MAE of 24.5 s, with compute latency under 35 ms and \$0.00 idle cost.
+Phase 2 puts the ESP32 and NEO-6M modules in IP67 waterproof enclosures with 12V-to-5V DC step-down converters, adds automated fleet re-balancing when stop queues pass capacity, and ships native mobile apps with push arrival notifications.
+
+\begin{thebibliography}{00}
+\bibitem{its_overview} J. Sussman, \textit{Perspectives on Intelligent Transportation Systems (ITS)}. New York, NY, USA: Springer, 2005.
+\bibitem{smart_campus_transport} A. Al-Fuqaha, M. Guizani, M. Mohammadi, M. Aledhari, and M. Ayyash, ``Internet of Things: A survey on enabling technologies, protocols, and applications,'' \textit{IEEE Commun. Surveys Tuts.}, vol. 17, no. 4, pp. 2347--2376, 4th Quart., 2015.
+\bibitem{campus_mobility_patterns} D. A. Miralles-Pechu{\'a}n, H. S. S{\'a}nchez, and F. J. Garc{\'\i}a-Pe{\~n}alvo, ``Evaluating smart campus mobility solutions: A systematic literature review,'' \textit{IEEE Access}, vol. 9, pp. 116240--116258, 2021.
+\bibitem{iot_transit_tracking} S. R. Pokhrel and J. Choi, ``Low-latency smart transit bus tracking using IoT and edge computing,'' \textit{IEEE Internet of Things J.}, vol. 7, no. 10, pp. 10424--10433, Oct. 2020.
+\bibitem{kalman_filter_transit} X. Wang, T. Chen, and Y. Lin, ``Real-time bus arrival time prediction using Kalman filtering and GPS data,'' \textit{IEEE Trans. Intell. Transp. Syst.}, vol. 18, no. 9, pp. 2489--2498, Sept. 2017.
+\bibitem{pathak2021} R. Pathak, S. K. Gupta, and V. Sharma, ``IoT-based smart public transportation monitoring system with low-cost edge nodes,'' in \textit{Proc. IEEE Int. Conf. Comput. Commun. Autom. (ICCCA)}, 2021, pp. 512--517.
+\bibitem{lstm_transit} Y. Liu, H. Chen, and B. Ran, ``Deep learning for bus arrival time prediction with spatial-temporal correlations,'' \textit{IEEE Trans. Intell. Transp. Syst.}, vol. 22, no. 1, pp. 345--356, Jan. 2021.
+\bibitem{gcn_eta} Z. Cui, K. Henrickson, R. Ke, and Y. Wang, ``Traffic graph convolutional recurrent neural network: A deep learning framework for network-scale traffic learning and forecasting,'' \textit{IEEE Trans. Intell. Transp. Syst.}, vol. 21, no. 11, pp. 4883--4894, Nov. 2020.
+\bibitem{gradient_descent_regression} S. Shalev-Shwartz and S. Ben-David, \textit{Understanding Machine Learning: From Theory to Algorithms}. Cambridge, UK: Cambridge Univ. Press, 2014.
+\bibitem{aws_serverless_its} M. Villari, A. Celesti, M. Fazio, and A. Puliafito, ``All-inclusive serverless edge-cloud computing for smart city telemetry,'' \textit{IEEE Cloud Comput.}, vol. 6, no. 3, pp. 48--57, May/Jun. 2019.
+\bibitem{nmea_standard} National Marine Electronics Association, \textit{NMEA 0183 Standard for Interfacing Marine Electronic Devices}, Version 4.10, Severna Park, MD, USA, 2012.
+\bibitem{esp32_datasheet} Espressif Systems, \textit{ESP32 Series Datasheet}, Version 4.1, Shanghai, China, 2023.
+\bibitem{haversine_robusto} C. C. Robusto, ``The cosine-haversine formula,'' \textit{Amer. Math. Monthly}, vol. 64, no. 1, pp. 38--40, 1957.
+\bibitem{dynamodb_nosql} G. DeCandia et al., ``Dynamo: Amazon's highly available key-value store,'' in \textit{Proc. ACM SIGOPS Symp. Oper. Syst. Princ. (SOSP)}, 2007, pp. 205--220.
+\end{thebibliography}
+
+\end{document}

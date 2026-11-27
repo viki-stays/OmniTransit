@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Chrome headless cache and user profiles
+temp_chrome/
+temp_chrome
+.cache/
+
+# Agent/IDE local configs
+.agents/
+.claude/
+
+# Temporary test artifacts
+test_chrome.pdf
+test_fig1.png
+test_fig3.png
+test_mathml.js
+mathml_test.html
+mathml_test.pdf
+
+# Build and dist outputs
+dist/
+frontend/dist/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment and sensitive keys
+.env
+.env.local
+.env.*.local
+
+# OS generated files
+.DS_Store
+Thumbs.db

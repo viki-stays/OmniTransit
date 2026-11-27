@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>OmniTransit — A3 Project Poster</title>
+<style>
+  @page {
+    size: A3 landscape;
+    margin: 0;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    background: #e2e8f0;
+    color: #0f172a;
+    font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .poster {
+    width: 420mm;
+    height: 297mm;
+    padding: 9mm 11mm 8mm 11mm;
+    background: #f1f5f9;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+  }
+
+  /* Top Banner */
+  .poster-header {
+    background: linear-gradient(125deg, #091326 0%, #0f172a 45%, #0369a1 100%);
+    color: #ffffff;
+    border-radius: 8pt;
+    padding: 10pt 16pt;
+    display: grid;
+    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+    gap: 14pt;
+    align-items: center;
+    box-shadow: 0 3pt 10pt rgba(15, 23, 42, 0.18);
+  }
+
+  .banner-kicker {
+    font-size: 9pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.2pt;
+    color: #38bdf8;
+    margin-bottom: 3pt;
+  }
+
+  .banner-title {
+    font-size: 21pt;
+    font-weight: 900;
+    line-height: 1.12;
+    letter-spacing: -0.3pt;
+    margin-bottom: 4pt;
+  }
+
+  .banner-sub {
+    font-size: 10.5pt;
+    color: #cbd5e1;
+    line-height: 1.28;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6pt;
+  }
+
+  .kpi-pill {
+    background: rgba(255, 255, 255, 0.1);
+    border: 1pt solid rgba(56, 189, 248, 0.35);
+    border-radius: 5pt;
+    padding: 5pt 8pt;
+    text-align: center;
+  }
+
+  .kpi-pill .val {
+    font-size: 15pt;
+    font-weight: 800;
+    color: #38bdf8;
+    line-height: 1.1;
+  }
+
+  .kpi-pill .lbl {
+    font-size: 7.8pt;
+    font-weight: 600;
+    color: #e2e8f0;
+    text-transform: uppercase;
+    margin-top: 2pt;
+  }
+
+  /* 3-Column Poster Body */
+  .poster-body {
+    display: grid;
+    grid-template-columns: 26fr 48fr 26fr;
+    gap: 8mm;
+    flex: 1;
+    margin: 6mm 0 5mm 0;
+    min-height: 0;
+  }
+
+  .col-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 5.5mm;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .panel {
+    background: #ffffff;
+    border: 1pt solid #cbd5e1;
+    border-radius: 7pt;
+    padding: 9pt 11pt;
+    box-shadow: 0 2pt 6pt rgba(15, 23, 42, 0.06);
+  }
+
+  .panel-head {
+    font-size: 11.5pt;
+    font-weight: 800;
+    color: #0f172a;
+    text-transform: uppercase;
+    letter-spacing: 0.4pt;
+    border-bottom: 2pt solid #0284c7;
+    padding-bottom: 3.5pt;
+    margin-bottom: 6pt;
+    display: flex;
+    align-items: center;
+    gap: 6pt;
+  }
+
+  .badge-num {
+    background: #0284c7;
+    color: #ffffff;
+    font-size: 9pt;
+    font-weight: 800;
+    width: 16pt;
+    height: 16pt;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .panel p {
+    font-size: 9.8pt;
+    line-height: 1.36;
+    color: #334155;
+    margin-bottom: 5pt;
+  }
+
+  ul.poster-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  ul.poster-list li {
+    position: relative;
+    padding-left: 11pt;
+    margin-bottom: 4.5pt;
+    font-size: 9.6pt;
+    line-height: 1.34;
+    color: #1e293b;
+  }
+
+  ul.poster-list li:last-child {
+    margin-bottom: 0;
+  }
+
+  ul.poster-list li::before {
+    content: "\25B8";
+    position: absolute;
+    left: 0;
+    color: #0284c7;
+    font-weight: 900;
+  }
+
+  /* Hardware Split */
+  .hw-poster {
+    display: grid;
+    grid-template-columns: 88pt minmax(0, 1fr);
+    gap: 9pt;
+    align-items: center;
+  }
+
+  .hw-poster img {
+    width: 88pt;
+    height: 88pt;
+    object-fit: cover;
+    border-radius: 5pt;
+    border: 1pt solid #94a3b8;
+  }
+
+  /* Center Screenshot Cards */
+  .ui-panel {
+    background: #0f172a;
+    border: 1.5pt solid #1e293b;
+    border-radius: 7pt;
+    padding: 7pt 9pt;
+    color: #f8fafc;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ui-panel-head {
+    font-size: 10pt;
+    font-weight: 800;
+    color: #38bdf8;
+    text-transform: uppercase;
+    letter-spacing: 0.3pt;
+    margin-bottom: 5pt;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6pt;
+    white-space: nowrap;
+  }
+
+  .ui-tag {
+    background: rgba(56, 189, 248, 0.16);
+    border: 0.8pt solid #38bdf8;
+    color: #bae6fd;
+    font-size: 7.4pt;
+    padding: 1.5pt 6pt;
+    border-radius: 10pt;
+    white-space: nowrap;
+  }
+
+  .ui-panel img {
+    width: auto;
+    max-width: 100%;
+    height: 77mm;
+    margin: 0 auto;
+    display: block;
+    border-radius: 4pt;
+    border: 0.75pt solid #334155;
+  }
+
+  .ui-cap {
+    font-size: 8.6pt;
+    color: #cbd5e1;
+    margin-top: 5pt;
+    line-height: 1.28;
+  }
+
+  /* Flow Bar under Center Screenshots */
+  .flow-bar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5pt;
+    background: #ffffff;
+    border: 1pt solid #cbd5e1;
+    border-radius: 6pt;
+    padding: 5.5pt 8pt;
+  }
+
+  .flow-node {
+    background: #f0f9ff;
+    border: 0.8pt solid #7dd3fc;
+    border-radius: 4pt;
+    padding: 4pt 6pt;
+    text-align: center;
+  }
+
+  .flow-node b {
+    display: block;
+    font-size: 8.6pt;
+    color: #0369a1;
+  }
+
+  .flow-node span {
+    font-size: 7.6pt;
+    color: #334155;
+  }
+
+  /* Right Column Table & Chart */
+  table.poster-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9pt;
+    margin-bottom: 6pt;
+  }
+
+  table.poster-table th {
+    background: #0f172a;
+    color: #ffffff;
+    text-align: left;
+    padding: 4.5pt 6pt;
+    font-size: 8.2pt;
+    text-transform: uppercase;
+  }
+
+  table.poster-table td {
+    padding: 4.5pt 6pt;
+    border-bottom: 0.75pt solid #e2e8f0;
+  }
+
+  table.poster-table tr.hl {
+    background: #e0f2fe;
+    color: #0369a1;
+    font-weight: 800;
+  }
+
+  .poster-chart {
+    border: 0.75pt solid #cbd5e1;
+    border-radius: 5pt;
+    padding: 4pt;
+    text-align: center;
+    background: #ffffff;
+  }
+
+  .poster-chart img {
+    width: 100%;
+    max-height: 44mm;
+    object-fit: contain;
+    display: block;
+  }
+
+  .poster-chart span {
+    display: block;
+    font-size: 8pt;
+    color: #475569;
+    margin-top: 2pt;
+  }
+
+  /* Poster Footer */
+  .poster-footer {
+    background: #0f172a;
+    color: #cbd5e1;
+    border-radius: 5pt;
+    padding: 5pt 12pt;
+    font-size: 8.5pt;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .poster-footer strong {
+    color: #38bdf8;
+  }
+</style>
+</head>
+<body>
+
+<div class="poster">
+  <!-- TOP HEADER -->
+  <div class="poster-header">
+    <div>
+      <div class="banner-kicker">VIT Vellore &bull; Smart Campus IoT, Cloud Serverless &amp; Machine Learning Showcase</div>
+      <div class="banner-title">OmniTransit: Real-Time Campus Shuttle Digital Twin &amp; Adaptive ML ETA Engine</div>
+      <div class="banner-sub">End-to-end ESP32 GPS telemetry, AWS Serverless processing, Google Earth KML universal routing &amp; live commuter arrival intelligence.</div>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi-pill">
+        <div class="val">91.8%</div>
+        <div class="lbl">ML ETA Accuracy (24.5s MAE)</div>
+      </div>
+      <div class="kpi-pill">
+        <div class="val">&lt; 35 ms</div>
+        <div class="lbl">Cloud Telemetry Latency</div>
+      </div>
+      <div class="kpi-pill">
+        <div class="val">16 Stops</div>
+        <div class="lbl">5 Shuttles &bull; Dual Loops</div>
+      </div>
+      <div class="kpi-pill">
+        <div class="val">$0.00/mo</div>
+        <div class="lbl">Idle Serverless Cost</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3-COLUMN BODY -->
+  <div class="poster-body">
+    <!-- COLUMN 1: PROBLEM, HARDWARE, GEOSPATIAL -->
+    <div class="col-stack">
+      <div class="panel">
+        <div class="panel-head"><span class="badge-num">1</span>Problem &amp; Campus Survey (N = 75)</div>
+        <p>Unscheduled delays and peak-hour bottlenecks force blind shuttle waiting across large university campuses.</p>
+        <ul class="poster-list">
+          <li><b>70.3%</b> wait more than 10 minutes without live vehicle location.</li>
+          <li><b>82.7%</b> experience uncertainty over bus seat availability at peak hours.</li>
+          <li><b>Zero Hardware Visibility:</b> Traditional timetables ignore monsoon weather drag and gate/Foodys bottlenecks.</li>
+        </ul>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><span class="badge-num">2</span>IoT Edge Hardware Node</div>
+        <div class="hw-poster">
+          <img src="frontend/public/images/esp32-board.png" alt="ESP32 GPS Node">
+          <ul class="poster-list">
+            <li><b>ESP32-WROOM-32:</b> Dual-core edge controller with live OLED telemetry display.</li>
+            <li><b>u-blox NEO-6M GPS:</b> Parses 1 Hz NMEA <code>$GPRMC</code> coordinate frames.</li>
+            <li><b>TLS 1.2 MQTT:</b> X.509 certificate-secured payload streaming at 1 Hz.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel" style="flex: 1;">
+        <div class="panel-head"><span class="badge-num">3</span>Universal KML &amp; Stress Engine</div>
+        <ul class="poster-list">
+          <li><b>Plug-and-Play KML Import:</b> Parses any Google Earth <code>.KML</code> export to generate custom campus stops and Forward (A) / Reverse (B) route loops.</li>
+          <li><b>Haversine Snap-to-Track:</b> Eliminates GPS urban multipath jitter along road splines.</li>
+          <li><b>Disruption Simulation:</b> Injects monsoon rain drag (30% slowdown) and 80 m road bottlenecks (4 km/h crawl) in real time.</li>
+          <li><b>Smart Shuttle Finder:</b> Ranks optimal approaching shuttles for any Boarding &rarr; Destination pair.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- COLUMN 2: GIVEN SCREENSHOTS SHOWCASE -->
+    <div class="col-stack" style="justify-content: space-between;">
+      <div class="ui-panel">
+        <div class="ui-panel-head">
+          <span>Live Transit Command Center</span>
+          <span class="ui-tag">VIT Vellore &bull; 5 Active Units</span>
+        </div>
+        <img src="assets/command_center.png" alt="OmniTransit Live Transit Command Center">
+        <div class="ui-cap"><b>Command Center UI:</b> Interactive satellite map tracking shuttles <code>S01–S05</code> across 16 campus stops, live seat capacity bars, Google Earth KML loader, and one-click Weather / Bottleneck testing.</div>
+      </div>
+
+      <div class="ui-panel">
+        <div class="ui-panel-head">
+          <span>Serverless AWS Cloud Pipeline</span>
+          <span class="ui-tag">AWS Region: eu-north-1</span>
+        </div>
+        <img src="assets/aws_cloud_ui.png" alt="AWS Cloud Pipeline Inspector">
+        <div class="ui-cap"><b>Serverless Inspector UI:</b> Live observability across AWS IoT Core MQTT ingestion (<code>VIT/CAMPUS/SHUTTLE/TELEMETRY</code>), AWS Lambda Node.js 20 compute logs, and Amazon DynamoDB <code>ShuttleTelemetry</code> records.</div>
+      </div>
+
+      <div class="flow-bar">
+        <div class="flow-node"><b>1. Edge Node</b><span>ESP32 + NEO-6M 1Hz</span></div>
+        <div class="flow-node"><b>2. AWS IoT Core</b><span>TLS 1.2 MQTT Broker</span></div>
+        <div class="flow-node"><b>3. AWS Lambda</b><span>31.4 ms Processing</span></div>
+        <div class="flow-node"><b>4. DynamoDB + UI</b><span>4.2 ms DB / &lt;15 ms WS</span></div>
+      </div>
+    </div>
+
+    <!-- COLUMN 3: ML ENGINE, BENCHMARKS, DEPLOYMENT -->
+    <div class="col-stack">
+      <div class="panel">
+        <div class="panel-head"><span class="badge-num">4</span>Multi-Model ETA Prediction</div>
+        <ul class="poster-list">
+          <li><b>Model 1 (Kinematic Physics):</b> Pure distance / instantaneous speed estimation.</li>
+          <li><b>Model 2 (Historical Lookup):</b> Incorporates segment travel baselines &amp; stop dwell delays.</li>
+          <li><b>Model 3 (Online Multivariate ML):</b> Z-score normalized gradient-descent regression adapting continuously to speed, stops, weather &amp; congestion.</li>
+        </ul>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><span class="badge-num">5</span>Empirical Accuracy Benchmarks</div>
+        <table class="poster-table">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>MAE</th>
+              <th>Accuracy</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Kinematic Physics</td>
+              <td>82.4 s</td>
+              <td>71.6%</td>
+            </tr>
+            <tr>
+              <td>Historical Lookup</td>
+              <td>48.2 s</td>
+              <td>83.9%</td>
+            </tr>
+            <tr class="hl">
+              <td>Online Multivariate ML</td>
+              <td>24.5 s</td>
+              <td>91.8%</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="poster-chart">
+          <img src="paper_figures/fig4_error_convergence.png" alt="ETA Error Convergence Chart">
+          <span><b>Error Convergence:</b> Model 3 cuts ETA error by <b>70.3%</b> vs. baseline.</span>
+        </div>
+      </div>
+
+      <div class="panel" style="flex: 1;">
+        <div class="panel-head"><span class="badge-num">6</span>Impact &amp; Phase 2 Roadmap</div>
+        <ul class="poster-list">
+          <li><b>Zero Idle Overhead:</b> Serverless AWS pricing scales to <code>$0.00/mo</code> when fleet is parked.</li>
+          <li><b>Hardware Rollout:</b> IP67 weatherproof ESP32 enclosures powered via 12V-to-5V bus buck converters.</li>
+          <li><b>Campus Portability:</b> Instant deployment to any university or transit loop via KML upload.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <div class="poster-footer">
+    <span><strong>OmniTransit Platform</strong> &bull; IoT Digital Twin &bull; AWS Serverless &bull; Online Machine Learning</span>
+    <span>VIT Vellore Campus Transit Project &bull; A3 Technical Poster</span>
+  </div>
+</div>
+
+</body>
+</html>

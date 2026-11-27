@@ -1,0 +1,296 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'VIT Campus Shuttle Tracking & Prediction Pipeline - IoT Core, Lambda, DynamoDB, API Gateway'
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    Description: Environment stage name
+
+Resources:
+  # 1. DynamoDB Live Telemetry State Table
+  ShuttleTelemetryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: ShuttleTelemetry
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: shuttle_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: shuttle_id
+          KeyType: HASH
+      Tags:
+        - Key: Project
+          Value: VITShuttleTracker
+
+  # 2. DynamoDB Historical Trip Logs Table
+  TripHistoryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: TripHistory
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: trip_id
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: N
+      KeySchema:
+        - AttributeName: trip_id
+          KeyType: HASH
+        - AttributeName: timestamp
+          KeyType: RANGE
+      Tags:
+        - Key: Project
+          Value: VITShuttleTracker
+
+  # 3. IAM Execution Role for Lambda
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'VIT_Shuttle_Lambda_Role_${EnvironmentName}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DynamoDBAccessPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Scan
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt ShuttleTelemetryTable.Arn
+                  - !GetAtt TripHistoryTable.Arn
+
+  # 4. Processing Lambda Function (Handles IoT Telemetry + API Gateway Reads)
+  ProcessTelemetryFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: ProcessShuttleTelemetry
+      Description: Ingests ESP32 GPS MQTT telemetry, stores in DynamoDB, and serves latest coordinates to web clients
+      Runtime: python3.12
+      Handler: index.lambda_handler
+      MemorySize: 256
+      Timeout: 15
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          import json
+          import time
+          import boto3
+          from decimal import Decimal
+
+          dynamodb = boto3.resource('dynamodb')
+          live_table = dynamodb.Table('ShuttleTelemetry')
+          history_table = dynamodb.Table('TripHistory')
+
+          class DecimalEncoder(json.JSONEncoder):
+              def default(self, o):
+                  if isinstance(o, Decimal):
+                      return float(o)
+                  return super().default(o)
+
+          def lambda_handler(event, context):
+              print("Incoming event:", json.dumps(event))
+              
+              # Case A: Invoked by API Gateway HTTP GET request (/telemetry)
+              if 'requestContext' in event and 'http' in event['requestContext']:
+                  try:
+                      response = live_table.scan()
+                      items = response.get('Items', [])
+                      result = {}
+                      for item in items:
+                          s_id = item.get('shuttle_id', 'UNKNOWN')
+                          result[s_id] = {
+                              'id': s_id,
+                              'routeId': item.get('route_id', 'Route_A'),
+                              'lat': float(item.get('latitude', 0.0)),
+                              'lon': float(item.get('longitude', 0.0)),
+                              'speed': float(item.get('speed', 0)),
+                              'occupancy': item.get('occupancy', 'Medium'),
+                              'delay': float(item.get('delay', 0)),
+                              'lastUpdated': int(item.get('last_updated', time.time() * 1000)),
+                              'status': 'running'
+                          }
+                      return {
+                          'statusCode': 200,
+                          'headers': {
+                              'Content-Type': 'application/json',
+                              'Access-Control-Allow-Origin': '*',
+                              'Access-Control-Allow-Methods': 'GET,OPTIONS',
+                              'Access-Control-Allow-Headers': '*'
+                          },
+                          'body': json.dumps(result, cls=DecimalEncoder)
+                      }
+                  except Exception as err:
+                      print("Scan error:", str(err))
+                      return {
+                          'statusCode': 500,
+                          'headers': {'Access-Control-Allow-Origin': '*'},
+                          'body': json.dumps({'error': str(err)})
+                      }
+
+              # Case B: Invoked by AWS IoT Core MQTT Rule
+              shuttle_id = str(event.get('shuttleId', event.get('id', 'S01')))
+              route_id = str(event.get('routeId', 'Route_A'))
+              lat = Decimal(str(event.get('lat', event.get('latitude', 12.968533))))
+              lon = Decimal(str(event.get('lon', event.get('longitude', 79.156136))))
+              speed = Decimal(str(event.get('speed', 0)))
+              occupancy = str(event.get('occupancy', 'Medium'))
+              delay = Decimal(str(event.get('delay', 0)))
+              timestamp = int(event.get('timestamp', int(time.time() * 1000)))
+
+              # 1. Update Live Telemetry State Table
+              live_table.put_item(
+                  Item={
+                      'shuttle_id': shuttle_id,
+                      'route_id': route_id,
+                      'latitude': lat,
+                      'longitude': lon,
+                      'speed': speed,
+                      'occupancy': occupancy,
+                      'delay': delay,
+                      'last_updated': timestamp
+                  }
+              )
+
+              # 2. Append to Historical Trips Table (for model training)
+              history_table.put_item(
+                  Item={
+                      'trip_id': f"TRIP_{shuttle_id}_{time.strftime('%Y%m%d')}",
+                      'timestamp': timestamp,
+                      'shuttle_id': shuttle_id,
+                      'latitude': lat,
+                      'longitude': lon,
+                      'speed': speed,
+                      'occupancy': occupancy,
+                      'route_id': route_id,
+                      'delay': delay
+                  }
+              )
+
+              return {
+                  'statusCode': 200,
+                  'body': json.dumps(f"Telemetry updated for {shuttle_id}")
+              }
+
+  # 5. AWS IoT Topic Rule (Routes MQTT messages to Lambda)
+  IoTTopicRule:
+    Type: AWS::IoT::TopicRule
+    Properties:
+      RuleName: VITShuttleTelemetryRule
+      TopicRulePayload:
+        RuleDisabled: false
+        Sql: "SELECT * FROM 'vit/campus/shuttle/telemetry'"
+        Actions:
+          - Lambda:
+              FunctionArn: !GetAtt ProcessTelemetryFunction.Arn
+
+  # 6. Permission for IoT Core to Invoke Lambda
+  IoTLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ProcessTelemetryFunction
+      Action: lambda:InvokeFunction
+      Principal: iot.amazonaws.com
+      SourceArn: !GetAtt IoTTopicRule.Arn
+
+  # 7. AWS IoT Device Policy for ESP32 Nodes
+  IoTPolicy:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyName: VIT_Shuttle_Device_Policy
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - iot:Connect
+              - iot:Publish
+              - iot:Subscribe
+              - iot:Receive
+            Resource: '*'
+
+  # 8. API Gateway HTTP API
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: VIT_Shuttle_API
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowMethods:
+          - GET
+          - OPTIONS
+        AllowHeaders:
+          - '*'
+
+  # 9. API Gateway Lambda Integration
+  HttpApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ProcessTelemetryFunction.Arn
+      PayloadFormatVersion: '2.0'
+
+  # 10. API Gateway Route (GET /telemetry)
+  HttpApiRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: 'GET /telemetry'
+      Target: !Join ['/', ['integrations', !Ref HttpApiIntegration]]
+
+  # 11. API Gateway Default Stage (Auto-deployed)
+  HttpApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: '$default'
+      AutoDeploy: true
+
+  # 12. Permission for API Gateway to Invoke Lambda
+  ApiGatewayLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ProcessTelemetryFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*/telemetry'
+
+Outputs:
+  ApiEndpoint:
+    Description: Live API URL for the Student Map Web Application
+    Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/telemetry'
+    Export:
+      Name: VITShuttleApiEndpoint
+
+  IoTCoreTopic:
+    Description: MQTT Topic for ESP32 and testing
+    Value: 'vit/campus/shuttle/telemetry'
+
+  IoTPolicyName:
+    Description: Attach this policy to your ESP32 device certificate in AWS IoT Core
+    Value: !Ref IoTPolicy
+
+  LiveTelemetryTable:
+    Description: DynamoDB Live Shuttle State Table
+    Value: !Ref ShuttleTelemetryTable
+
+  HistoricalTripsTable:
+    Description: DynamoDB Historical Trip Logs Table
+    Value: !Ref TripHistoryTable
